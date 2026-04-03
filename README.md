@@ -1,12 +1,11 @@
 <div align="center">
-  <h1>🌌 Holographic Thought Brain</h1>
+  <h1>🌌 Obsidian-3D</h1>
   <p><b>A Minority-Report style, 3D interactive knowledge network managed entirely by hand gestures.</b></p>
 </div>
 
 ---
 
 ## 🌟 Overview
-Welcome to the Holographic Thought Brain! This open-source visualization tool takes your raw text notes (like an Obsidian vault) and turns them into an immersive, galaxy-like 3D graph in your browser. 
 
 Using **Google MediaPipe**, it tracks your hand in real-time natively in the browser so you can rotate, zoom, and physically interact with your network without ever touching a mouse.
 
