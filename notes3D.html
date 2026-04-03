@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thoughts Brain</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#000;overflow:hidden}
+#wrap{position:relative;width:100vw;height:100vh;overflow:hidden;cursor:grab}
+#wrap:active{cursor:grabbing}
+
+/* Main canvas */
+#cv,#lc{position:absolute;top:0;left:0;width:100%;height:100%}
+#lc{pointer-events:none;z-index:3}
+
+/* Live camera background (the main vid, made fullscreen during tracking) */
+#vidBg{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  object-fit:cover;
+  transform:scaleX(-1);
+  z-index:1;
+  display:none;
+  opacity:0;
+  transition:opacity .6s;
+}
+#vidBg.on{opacity:1}
+
+/* Camera preview – bottom right (skeleton overlay, transparent bg) */
+#hcam{
+  position:absolute;bottom:16px;right:16px;
+  width:144px;height:108px;
+  border-radius:10px;
+  border:1px solid rgba(34,197,94,.20);
+  z-index:8;display:none;
+  background:transparent
+}
+
+/* Topology buttons */
+#ui{
+  position:absolute;bottom:16px;left:50%;transform:translateX(-50%);
+  display:flex;gap:6px;z-index:9
+}
+.tb{
+  padding:5px 16px;border-radius:20px;
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(0,0,0,.7);
+  color:rgba(255,255,255,.32);
+  font-size:10px;cursor:pointer;
+  font-family:'SF Mono',ui-monospace,monospace;
+  transition:all .2s;letter-spacing:.06em
+}
+.tb:hover,.tb.on{
+  background:rgba(255,255,255,.10);
+  color:#fff;
+  border-color:rgba(255,255,255,.28)
+}
+
+/* Top center desc */
+#desc{
+  position:absolute;top:14px;left:50%;transform:translateX(-50%);
+  color:rgba(255,255,255,.18);
+  font-size:10px;font-family:'SF Mono',ui-monospace,monospace;
+  letter-spacing:.1em;pointer-events:none;white-space:nowrap;z-index:5
+}
+
+/* Category Filter Strip */
+#catFilt{
+  position:absolute;bottom:54px;left:50%;transform:translateX(-50%);
+  display:flex;gap:8px;z-index:9;
+  background:rgba(0,0,0,.6);
+  padding:6px 12px;border-radius:20px;
+  border:1px solid rgba(255,255,255,.08);
+  transition: opacity .3s;
+}
+.cat-dot{
+  width:12px;height:12px;border-radius:50%;cursor:pointer;
+  transition:all .2s;
+  border: 1px solid transparent;
+}
+.cat-dot:hover{transform:scale(1.2)}
+.cat-dot.dim{opacity:0.2}
+.cat-dot.act{border-color:rgba(255,255,255,.8); box-shadow: 0 0 8px currentColor;}
+
+/* Top left stats */
+#stats{
+  position:absolute;top:14px;left:14px;
+  font-size:9px;font-family:'SF Mono',ui-monospace,monospace;
+  color:rgba(255,255,255,.12);line-height:2;z-index:5
+}
+
+/* Hand track button – top right */
+#camBtn{
+  position:absolute;top:14px;right:14px;
+  padding:5px 13px;border-radius:10px;
+  border:1px solid rgba(255,255,255,.16);
+  background:rgba(0,0,0,.75);
+  color:rgba(255,255,255,.42);
+  font-size:10px;font-family:'SF Mono',ui-monospace,monospace;
+  cursor:pointer;z-index:9;transition:all .2s
+}
+#camBtn:hover{color:#fff;border-color:rgba(255,255,255,.32)}
+#camBtn.on{border-color:rgba(34,197,94,.45);color:#22c55e}
+
+/* Gesture hint above camera */
+#gst{
+  position:absolute;bottom:158px;right:16px;
+  font-size:9px;font-family:'SF Mono',ui-monospace,monospace;
+  color:rgba(255,255,255,.22);z-index:5;text-align:right;line-height:2
+}
+
+/* ── SIDE PANEL – live node title display ── */
+#sidePanel{
+  position:absolute;top:50%;left:18px;
+  transform:translateY(-50%);
+  width:200px;
+  pointer-events:none;z-index:6;
+}
+#spTitle{
+  font-family:'SF Mono',ui-monospace,monospace;
+  font-size:11px;
+  color:rgba(255,255,255,.08);
+  line-height:1.6;
+  transition:color .3s;
+  text-shadow:0 0 12px rgba(255,255,255,.0);
+}
+#spTitle.active{
+  color:rgba(255,255,255,.85);
+  text-shadow:0 0 18px rgba(255,255,255,.25);
+}
+.sp-dot{
+  display:inline-block;
+  width:7px;height:7px;
+  border-radius:50%;
+  margin-right:6px;
+  vertical-align:middle;
+  flex-shrink:0
+}
+.sp-row{
+  display:flex;align-items:center;
+  margin:3px 0;
+  opacity:0;
+  transition:opacity .35s,transform .35s;
+  transform:translateX(-8px);
+}
+.sp-row.vis{
+  opacity:1;
+  transform:translateX(0)
+}
+
+video{display:none}
+
+/* Pinch zoom visual indicator */
+#zoomHint{
+  position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-50%);
+  font-size:14px;font-family:'SF Mono',ui-monospace,monospace;
+  color:rgba(34,197,94,.7);
+  pointer-events:none;z-index:10;
+  opacity:0;transition:opacity .2s;
+  letter-spacing:.1em
+}
+#zoomHint.show{opacity:1}
+
+/* File Drop Zone */
+#dropZone {
+  position: absolute; top:0; left:0; width:100%; height:100%;
+  background: rgba(0,0,0,0.85); z-index: 999;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: #fff; font-family: 'SF Mono', ui-monospace, monospace;
+  transition: opacity 0.4s;
+}
+#dropZone.hidden { opacity: 0; pointer-events: none; }
+.dz-box { border: 2px dashed rgba(255,255,255,0.4); border-radius: 16px; padding: 40px; text-align: center; }
+.dz-box:hover { border-color: #22c55e; background: rgba(34,197,94,0.1); }
+#dzError { color: #f43f5e; margin-top: 20px; max-width: 400px; line-height:1.5; font-size: 11px; }
+</style>
+</head>
+<body>
+<!-- File Drop Zone -->
+<div id="dropZone">
+  <div class="dz-box" id="dzBox">
+    <h2 style="margin-bottom:12px;font-weight:600">Drop CSV Files Here</h2>
+    <p style="color:rgba(255,255,255,0.6);font-size:12px;line-height:2">
+      1. Requires <b>notes.csv</b> (id, title, category, isHub)<br>
+      2. Requires <b>links.csv</b> (source, target)<br>
+      Or auto-loads if files are hosted together.
+    </p>
+    <div id="dzError"></div>
+  </div>
+</div>
+
+<div id="wrap">
+  <!-- vid is used both as MediaPipe source and as fullscreen camera background -->
+  <video id="vid" playsinline autoplay muted></video>
+  <canvas id="cv"></canvas>
+  <canvas id="lc"></canvas>
+  <canvas id="hcam"></canvas>
+
+  <div id="desc">centralized — To Do's is the gravitational center</div>
+  <div id="stats">69 notes · 184 connections · 8 clusters</div>
+  <button id="camBtn" onclick="toggleCam()">✋ hand track</button>
+  <div id="gst"></div>
+  <div id="zoomHint">⊙ zoom</div>
+
+  <!-- Live node side panel -->
+  <div id="sidePanel">
+    <div id="spTitle"></div>
+  </div>
+
+  <div id="catFilt"></div>
+
+  <div id="ui">
+    <button class="tb on" onclick="sw(0)">centralized</button>
+    <button class="tb" onclick="sw(1)">decentralized</button>
+    <button class="tb" onclick="sw(2)">distributed</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<!-- Base D3 utilities -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<!-- 3D Physics extensions -->
+<script src="https://unpkg.com/d3-binarytree"></script>
+<script src="https://unpkg.com/d3-octree"></script>
+<script src="https://unpkg.com/d3-force-3d"></script>
+<script>
+// =====================================================================
+// DATA LOADING & LAYOUT ENGINE (D3-FORCE-3D)
+// =====================================================================
+let N = [];
+let E = [];
+
+const COLS=[0xf97316,0xa855f7,0x3b82f6,0x22c55e,0x06b6d4,0xf43f5e,0xeab308,0x84cc16];
+const CCOLS=['#f97316','#a855f7','#3b82f6','#22c55e','#06b6d4','#f43f5e','#eab308','#84cc16'];
+const CNAMES=["🌱 Creative & Life","💬 Social Mastery","🧭 Personal Dev","💻 Tech & Career","📚 Books & Learning","🎯 Future Planning","🔢 CS Fundamentals","🧠 Mindset & Beliefs"];
+
+const dz = document.getElementById('dropZone');
+const dzError = document.getElementById('dzError');
+let rawNotes = null;
+let rawLinks = null;
+
+function checkFilesReady() {
+  if (rawNotes && rawLinks) {
+    dz.classList.add('hidden');
+    processData();
+  }
+}
+
+// Auto-fetch for GitHub Pages or local servers
+Promise.all([
+  fetch('notes.csv').then(r => r.ok ? r.text() : Promise.reject()),
+  fetch('links.csv').then(r => r.ok ? r.text() : Promise.reject())
+]).then(files => {
+  rawNotes = files[0];
+  rawLinks = files[1];
+  checkFilesReady();
+}).catch(() => {
+  // Wait for drag/drop if on local file://
+});
+
+const wrapDiv = document.getElementById('wrap');
+wrapDiv.addEventListener('dragover', e => e.preventDefault());
+wrapDiv.addEventListener('drop', e => e.preventDefault());
+dz.addEventListener('dragover', e => e.preventDefault());
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  const files = Array.from(e.dataTransfer.files);
+  const findNotes = files.find(f => f.name.includes('notes'));
+  const findLinks = files.find(f => f.name.includes('links'));
+  
+  if(!findNotes && !findLinks) { dzError.textContent = "Please drop BOTH notes.csv and links.csv together."; return; }
+  
+  const readQ = [];
+  if(findNotes) readQ.push(new Promise(r => { const rd = new FileReader(); rd.onload = ev => { rawNotes=ev.target.result; r(); }; rd.readAsText(findNotes); }));
+  if(findLinks) readQ.push(new Promise(r => { const rd = new FileReader(); rd.onload = ev => { rawLinks=ev.target.result; r(); }; rd.readAsText(findLinks); }));
+  
+  Promise.all(readQ).then(() => {
+    if(!rawNotes || !rawLinks) { dzError.textContent = "Need BOTH notes.csv and links.csv."; return; }
+    checkFilesReady();
+  });
+});
+
+function processData() {
+  try {
+    const parsedN = Papa.parse(rawNotes, {header:true, skipEmptyLines:true}).data;
+    const parsedE = Papa.parse(rawLinks, {header:true, skipEmptyLines:true}).data;
+    
+    N = parsedN.map(n => ({
+      id: n.id,
+      l: n.title || 'Untitled',
+      c: parseInt(n.category) || 0,
+      hub: parseInt(n.isHub) || 0,
+      cent: [0,0,0], dec: [0,0,0], dist: [0,0,0]
+    }));
+    
+    const idMap = {};
+    N.forEach((n, i) => idMap[n.id] = i);
+    
+    E = parsedE.map(e => [idMap[e.source], idMap[e.target]]).filter(e => e[0] !== undefined && e[1] !== undefined);
+    
+    document.getElementById('desc').textContent = "Simulating physics universe...";
+
+    const dNodes = N.map(n => ({...n, x:(Math.random()-.5)*10, y:(Math.random()-.5)*10, z:(Math.random()-.5)*10}));
+    const dLinks = E.map(e => ({source: e[0], target: e[1]}));
+    const simDist = d3.forceSimulation(dNodes, 3).force("link", d3.forceLink(dLinks).distance(1.8).strength(1)).force("charge", d3.forceManyBody().strength(-4)).force("center", d3.forceCenter());
+    simDist.tick(150);
+    dNodes.forEach((n,i) => N[i].dist = [n.x, n.y, n.z]);
+
+    const cNodes = N.map(n => ({...n, x:(Math.random()-.5)*10, y:(Math.random()-.5)*10, z:(Math.random()-.5)*10}));
+    const cLinks = E.map(e => ({source: e[0], target: e[1]}));
+    cNodes.forEach(n => { if(n.hub){ n.fx=0; n.fy=0; n.fz=0; } });
+    const simCent = d3.forceSimulation(cNodes, 3).force("link", d3.forceLink(cLinks).distance(0.8).strength(1.2)).force("charge", d3.forceManyBody().strength(-2)).force("radial", d3.forceRadial(d => d.hub?0:6));
+    simCent.tick(150);
+    cNodes.forEach((n,i) => N[i].cent = [n.x, n.y, n.z]);
+
+    const decNodes = N.map(n => ({...n, x:(Math.random()-.5)*10, y:(Math.random()-.5)*10, z:(Math.random()-.5)*10}));
+    const decLinks = E.map(e => ({source: e[0], target: e[1]}));
+    const cCents = Array(8).fill(0).map(()=>[(Math.random()-.5)*16, (Math.random()-.5)*16, (Math.random()-.5)*16]);
+    d3.forceSimulation(cCents.map((c,i)=>({id:i, x:c[0],y:c[1],z:c[2]})), 3).force("charge", d3.forceManyBody().strength(-100)).tick(50).nodes().forEach(n => cCents[n.id] = [n.x, n.y, n.z]);
+    const simDec = d3.forceSimulation(decNodes, 3).force("link", d3.forceLink(decLinks).distance(1.2)).force("charge", d3.forceManyBody().strength(-2)).force("x", d3.forceX(d => cCents[d.c][0]).strength(0.3)).force("y", d3.forceY(d => cCents[d.c][1]).strength(0.3)).force("z", d3.forceZ(d => cCents[d.c][2]).strength(0.3));
+    simDec.tick(150);
+    decNodes.forEach((n,i) => N[i].dec = [n.x, n.y, n.z]);
+
+    document.getElementById('desc').textContent = "centralized — To Do's is the gravitational center";
+    document.getElementById('stats').textContent = `${N.length} notes · ${E.length} connections`;
+    
+    initThreeJS();
+
+  } catch(err) {
+    document.getElementById('dzBox').style.background = 'rgba(200,0,0,0.8)';
+    dzError.textContent = "Data processing error: " + err.message;
+    document.getElementById('dropZone').classList.remove('hidden');
+    console.error(err);
+  }
+}
+
+function initThreeJS() {
+  // Adjacency List for hovering
+  const ADJ = Array(N.length).fill(0).map(()=>[]);
+E.forEach(([a,b]) => { ADJ[a].push(b); ADJ[b].push(a); });
+
+// =====================================================================
+// FILTERING
+// =====================================================================
+let activeCat = null;
+const filtContainer = document.getElementById('catFilt');
+CCOLS.forEach((c, i) => {
+  const d = document.createElement('div');
+  d.className = 'cat-dot';
+  d.style.background = c;
+  d.style.color = c;
+  d.title = CNAMES[i];
+  d.onclick = () => {
+    if(activeCat === i) activeCat = null;
+    else activeCat = i;
+    updateFiltUI();
+  };
+  filtContainer.appendChild(d);
+});
+function updateFiltUI(){
+  Array.from(filtContainer.children).forEach((d,i) => {
+    d.classList.toggle('act', activeCat === i);
+    d.classList.toggle('dim', activeCat !== null && activeCat !== i);
+  });
+}
+
+// =====================================================================
+// THREE.JS SCENE SETUP
+// =====================================================================
+const wrap = document.getElementById('wrap');
+const cv   = document.getElementById('cv');
+const lc   = document.getElementById('lc');
+const lctx = lc.getContext('2d');
+let vw = window.innerWidth, vh = window.innerHeight;
+
+cv.width = lc.width = vw;
+cv.height = lc.height = vh;
+
+const scene = new THREE.Scene();
+const cam   = new THREE.PerspectiveCamera(50, vw/vh, .1, 200);
+cam.position.z = 16;
+
+const rend = new THREE.WebGLRenderer({canvas:cv, antialias:true, alpha:true});
+rend.setPixelRatio(Math.min(devicePixelRatio, 2));
+rend.setSize(vw, vh);
+// Transparent background so camera feed shows through
+rend.setClearColor(0x000000, 0);
+rend.setClearAlpha(0);
+
+// Background stars (only visible when camera off)
+const sg = new THREE.BufferGeometry();
+const sa = new Float32Array(500*3);
+for(let i=0;i<500;i++){sa[i*3]=(Math.random()-.5)*120;sa[i*3+1]=(Math.random()-.5)*120;sa[i*3+2]=(Math.random()-.5)*120;}
+sg.setAttribute('position', new THREE.BufferAttribute(sa,3));
+const starField = new THREE.Points(sg, new THREE.PointsMaterial({color:0xffffff,size:.04,transparent:true,opacity:.18}));
+scene.add(starField);
+
+const grp = new THREE.Group();
+scene.add(grp);
+
+// Node meshes
+const ms = N.map(n => {
+  const isH = n.hub===1;
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(isH ? .32 : .115, 12, 12),
+    new THREE.MeshBasicMaterial({color: isH ? 0xffffff : COLS[n.c], transparent:true, opacity: isH ? 1 : .88})
+  );
+  m.position.set(...n.cent);
+  grp.add(m);
+  return m;
+});
+
+// Edges with dynamic vertex coloring
+const ep = new Float32Array(E.length*6);
+const ec = new Float32Array(E.length*6);
+const eg = new THREE.BufferGeometry();
+const ea = new THREE.BufferAttribute(ep, 3);
+const eaCol = new THREE.BufferAttribute(ec, 3);
+eg.setAttribute('position', ea);
+eg.setAttribute('color', eaCol);
+eg.setDrawRange(0, E.length*2);
+const el = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+  vertexColors: true, 
+  transparent:true, 
+  opacity: 1.0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false
+}));
+grp.add(el);
+
+const _color = new THREE.Color();
+let highlightIdx = -1; // index of node closest to hand cursor
+function updE(){
+  E.forEach(([a,b],i) => {
+    const pa=ms[a].position, pb=ms[b].position;
+    ep[i*6]=pa.x; ep[i*6+1]=pa.y; ep[i*6+2]=pa.z;
+    ep[i*6+3]=pb.x; ep[i*6+4]=pb.y; ep[i*6+5]=pb.z;
+    
+    // Default faint white line
+    let r=1, g=1, bVal=1;
+    let alpha = 0.05;
+    
+    // Category filter dimming
+    if(activeCat !== null && (N[a].c !== activeCat && N[b].c !== activeCat)){
+      alpha = 0.01;
+    }
+    
+    // Hover connection glow highlight
+    if(highlightIdx !== -1 && (a === highlightIdx || b === highlightIdx)){
+      _color.setHex(COLS[N[highlightIdx].c]);
+      r=_color.r; g=_color.g; bVal=_color.b;
+      alpha = 0.70; // Bright glow
+    }
+    
+    // Pre-multiply alpha into RGB since we are using AdditiveBlending
+    ec[i*6]   = r * alpha; ec[i*6+1]   = g * alpha; ec[i*6+2]   = bVal * alpha;
+    ec[i*6+3] = r * alpha; ec[i*6+4] = g * alpha; ec[i*6+5] = bVal * alpha;
+  });
+  ea.needsUpdate = true;
+  eaCol.needsUpdate = true;
+}
+updE();
+
+const cp = N.map(n => new THREE.Vector3(...n.cent));
+const tp = N.map(n => new THREE.Vector3(...n.cent));
+
+// =====================================================================
+// LABEL RENDERING  – 2D canvas overlay
+// =====================================================================
+const v3 = new THREE.Vector3();
+
+function drawLabels(){
+  lctx.clearRect(0,0,vw,vh);
+  
+  // Detail levels based on Zoom
+  // 0 = close (< 10), 1 = mid (10-16), 2 = far (> 16)
+  const cz = cam.position.z;
+  let detailLevel = 1; 
+  if(cz > 16) detailLevel = 2;
+  else if(cz < 10) detailLevel = 0;
+
+  // 1. Calculate cluster centroids (for Far view)
+  const cSums = Array(8).fill(0).map(()=>[0,0,0,0]); // x, y, z, count
+  if(detailLevel === 2){
+    N.forEach((n,i) => {
+      if(activeCat !== null && n.c !== activeCat) return;
+      ms[i].getWorldPosition(v3);
+      cSums[n.c][0] += v3.x; cSums[n.c][1] += v3.y; cSums[n.c][2] += v3.z; cSums[n.c][3]++;
+    });
+  }
+
+  // 2. Draw normal nodes
+  N.forEach((n,i) => {
+    // Filter dimming on the mesh itself
+    const isFilt = activeCat !== null && n.c !== activeCat;
+    ms[i].material.opacity = isFilt ? 0.15 : (n.hub===1 ? 1 : 0.88);
+
+    ms[i].getWorldPosition(v3);
+    v3.project(cam);
+    if(v3.z > 1) return;
+
+    const x = ( v3.x * .5 + .5) * vw;
+    const y = (-v3.y * .5 + .5) * vh;
+
+    const isH   = n.hub === 1;
+    const isHov = i === highlightIdx;
+    const isNeigh = highlightIdx !== -1 && ADJ[highlightIdx].includes(i);
+    
+    // In Far level, only show hub, hovered node, and its neighbors (unless filtered)
+    if(detailLevel === 2 && !isH && !isHov && !isNeigh) return;
+
+    const depth = Math.max(0, 1 - v3.z * .88);
+    let sz = detailLevel === 0 ? 11 : 9; // Close view = bigger
+    if(isH) sz = 13;
+    sz = Math.max(sz, Math.round(10*depth));
+
+    // Dim if filtered
+    const baseAlpha = isFilt ? 0.2 : (detailLevel === 0 ? 0.8 : 0.6);
+    const alpha = isH ? 1 : (isHov || isNeigh) ? 1 : Math.max(baseAlpha, depth * .92);
+    if(alpha < 0.05) return;
+
+    const txt = n.l;
+    const weight = (isH || isHov || isNeigh || detailLevel === 0) ? '600' : '400';
+    lctx.font = `${weight} ${sz}px 'SF Mono',ui-monospace,monospace`;
+    const tw = lctx.measureText(txt).width;
+
+    const px = x + 12;
+    const py = y - sz + 2;
+    const pw = tw + 10;
+    const ph = sz + 6;
+    const pr = 4;
+
+    lctx.save();
+    lctx.shadowColor = 'rgba(0,0,0,0.9)';
+    lctx.shadowBlur  = isHov ? 16 : (detailLevel===0?12:8);
+
+    const bgAlpha = isH ? 0.08 : (isHov || isNeigh) ? 0.35 : alpha * 0.15;
+    lctx.fillStyle = `rgba(0,0,0,${bgAlpha})`;
+    lctx.beginPath(); lctx.moveTo(px+pr,py); lctx.lineTo(px+pw-pr,py); lctx.arcTo(px+pw,py,px+pw,py+pr,pr); lctx.lineTo(px+pw,py+ph-pr); lctx.arcTo(px+pw,py+ph,px+pw-pr,py+ph,pr); lctx.lineTo(px+pr,py+ph); lctx.arcTo(px,py+ph,px,py+ph-pr,pr); lctx.lineTo(px,py+pr); lctx.arcTo(px,py,px+pr,py,pr); lctx.closePath(); lctx.fill();
+
+    if(isHov || isNeigh){
+      lctx.strokeStyle = `${CCOLS[n.c]}99`;
+      lctx.lineWidth = isHov ? 1.5 : 1.0;
+      lctx.stroke();
+    }
+    lctx.restore();
+
+    if(!isH){
+      lctx.beginPath();
+      lctx.arc(x+6, y - sz/2 + 4, isHov ? 2.5 : 2, 0, Math.PI*2);
+      lctx.fillStyle = CCOLS[n.c];
+      lctx.globalAlpha = alpha;
+      lctx.fill();
+      lctx.globalAlpha = 1;
+    }
+
+    lctx.save();
+    lctx.shadowColor = 'rgba(0,0,0,0.95)';
+    lctx.shadowBlur  = 6;
+    lctx.fillStyle = isH ? 'rgba(255,255,255,1)' : (isHov||isNeigh) ? '#fff' : `rgba(255,255,255,${alpha})`;
+    lctx.globalAlpha = 1;
+    lctx.fillText(txt, px+5, py+sz);
+    lctx.restore();
+  });
+
+  // 3. Draw Category Labels (Far view)
+  if(detailLevel === 2){
+    cSums.forEach((sum, cIdx) => {
+      if(sum[3] === 0) return; // no nodes or filtered out
+      v3.set(sum[0]/sum[3], sum[1]/sum[3], sum[2]/sum[3]);
+      v3.project(cam);
+      if(v3.z > 1) return;
+      
+      // Calculate opacity fade based on zoom level (fade in from 16 to 20)
+      const fadeAlpha = Math.min(0.8, (cz - 16) * 0.2);
+      if(fadeAlpha <= 0.01) return;
+
+      const x = ( v3.x * .5 + .5) * vw;
+      const y = (-v3.y * .5 + .5) * vh;
+
+      lctx.font = `600 16px 'SF Mono',ui-monospace,monospace`; // larger font
+      const tw = lctx.measureText(CNAMES[cIdx]).width;
+      
+      lctx.save();
+      lctx.fillStyle = `rgba(0,0,0,${fadeAlpha*0.25})`;
+      lctx.shadowColor = 'rgba(0,0,0,0.9)';
+      lctx.shadowBlur = 12;
+      // Background pill for category
+      const px = x - tw/2 - 12, py = y - 10, pw = tw + 24, ph = 24, pr = 12;
+      lctx.beginPath(); lctx.moveTo(px+pr,py); lctx.lineTo(px+pw-pr,py); lctx.arcTo(px+pw,py,px+pw,py+pr,pr); lctx.lineTo(px+pw,py+ph-pr); lctx.arcTo(px+pw,py+ph,px+pw-pr,py+ph,pr); lctx.lineTo(px+pr,py+ph); lctx.arcTo(px,py+ph,px,py+ph-pr,pr); lctx.lineTo(px,py+pr); lctx.arcTo(px,py,px+pr,py,pr); lctx.closePath(); lctx.fill();
+
+      // Category text in its color
+      lctx.fillStyle = CCOLS[cIdx];
+      lctx.globalAlpha = fadeAlpha;
+      lctx.fillText(CNAMES[cIdx], px+12, py+16);
+      lctx.restore();
+    });
+  }
+}
+
+// =====================================================================
+// SIDE PANEL – shows nearest nodes to hand cursor
+// =====================================================================
+const spTitle = document.getElementById('spTitle');
+let _panelCacheKey = '';
+let _panelThrottle = null;
+
+function buildSidePanel(nodes){
+  // Throttle DOM rebuilds to 10fps to avoid flicker during rotation
+  const key = nodes.slice(0,5).map(n=>n.idx).join(',');
+  if(key === _panelCacheKey) return;  // nothing changed
+  _panelCacheKey = key;
+  if(_panelThrottle) return;          // already scheduled
+  _panelThrottle = setTimeout(() => {
+    _panelThrottle = null;
+    spTitle.innerHTML = '';
+    
+    // Feature 5: Category header section
+    if(nodes.length > 0){
+      const topNode = N[nodes[0].idx];
+      const hdr = document.createElement('div');
+      hdr.style.cssText = `color:${CCOLS[topNode.c]};font-size:10px;font-weight:600;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.05em`;
+      hdr.textContent = `── ${CNAMES[topNode.c]} ──`;
+      spTitle.appendChild(hdr);
+    }
+
+    nodes.slice(0,7).forEach(({idx},rank) => {
+      const n = N[idx];
+      const row = document.createElement('div');
+      row.className = 'sp-row';
+      row.innerHTML = `<span class="sp-dot" style="background:${CCOLS[n.c]};opacity:${1-rank*.1}"></span><span style="font-size:${Math.max(9,11-rank)}px;color:rgba(255,255,255,${Math.max(.28,1-rank*.12)})">${n.l}</span>`;
+      spTitle.appendChild(row);
+      requestAnimationFrame(() => requestAnimationFrame(() => row.classList.add('vis')));
+    });
+    spTitle.classList.add('active');
+  }, 80);
+}
+
+function clearSidePanel(){
+  _panelCacheKey = '';
+  spTitle.innerHTML = '';
+  spTitle.classList.remove('active');
+}
+
+// =====================================================================
+// TOPOLOGY SWITCH
+// =====================================================================
+const DS = [
+  "centralized — To Do's is the gravitational center",
+  "decentralized — 8 topic clusters orbiting their hubs",
+  "distributed — peer-to-peer semantic connections"
+];
+window.sw = function(i){
+  document.querySelectorAll('.tb').forEach((b,j) => b.classList.toggle('on', j===i));
+  document.getElementById('desc').textContent = DS[i];
+  const tops = [N.map(n=>n.cent), N.map(n=>n.dec), N.map(n=>n.dist)];
+  tops[i].forEach((p,j) => tp[j].set(p[0],p[1],p[2]));
+};
+
+// =====================================================================
+// MOUSE / TOUCH DRAG
+// =====================================================================
+let drag=false, pmx=0, pmy=0, handActive=false;
+wrap.addEventListener('mousedown', e => { if(!handActive){drag=true;pmx=e.clientX;pmy=e.clientY;} });
+window.addEventListener('mouseup',  () => drag=false);
+window.addEventListener('mousemove', e => {
+  if(!drag) return;
+  grp.rotation.y += (e.clientX-pmx) * .006;
+  grp.rotation.x += (e.clientY-pmy) * .006;
+  pmx=e.clientX; pmy=e.clientY;
+});
+wrap.addEventListener('wheel', e => {
+  cam.position.z = Math.max(5, Math.min(24, cam.position.z + e.deltaY * .012));
+  e.preventDefault();
+},{passive:false});
+wrap.addEventListener('touchstart', e => { if(!handActive){drag=true;pmx=e.touches[0].clientX;pmy=e.touches[0].clientY;} },{passive:true});
+window.addEventListener('touchend', () => drag=false);
+window.addEventListener('touchmove', e => {
+  if(!drag) return;
+  grp.rotation.y += (e.touches[0].clientX-pmx) * .006;
+  grp.rotation.x += (e.touches[0].clientY-pmy) * .006;
+  pmx=e.touches[0].clientX; pmy=e.touches[0].clientY;
+},{passive:true});
+
+// Mouse hover – always show nearest node titles in side panel
+wrap.addEventListener('mousemove', e => {
+  if(handActive) return; // hand mode overrides
+  const hx = e.clientX / vw;
+  const hy = e.clientY / vh;
+  const near = nodesNearPoint(hx, hy);
+  highlightIdx = near[0]?.idx ?? -1;
+  if(near.length) buildSidePanel(near);
+  else clearSidePanel();
+});
+wrap.addEventListener('mouseleave', () => {
+  if(!handActive){ highlightIdx=-1; clearSidePanel(); }
+});
+
+// =====================================================================
+// HAND TRACKING  –  improved gestures
+// =====================================================================
+// GESTURES:
+//   ✋ Open palm (fingers spread)   → ROTATE  (move hand to spin graph)
+//   ☝ Point index up (others curled) → ZOOM   (raise=in, lower=out)
+//   Pinch detection removed – replaced by pointing
+// =====================================================================
+let handStream=null, handTimer=null;
+
+// Smoothing
+let smHX=0.5, smHY=0.5;
+const SM_FACTOR = 0.25;
+
+// Rotation velocity + inertia
+let rotVX=0, rotVY=0;
+const ROT_INERTIA = 0.82;
+const ROT_GAIN    = 8.0;
+
+// Zoom via pointing gesture + hand closeness
+let prevHandSize = null;          
+const ZOOM_SENS    = 140;
+
+const zoomHint = document.getElementById('zoomHint');
+let zoomHintTimer = null;
+
+function showZoomHint(dir){
+  zoomHint.textContent = dir > 0 ? '↑ zoom in' : '↓ zoom out';
+  zoomHint.classList.add('show');
+  clearTimeout(zoomHintTimer);
+  zoomHintTimer = setTimeout(() => zoomHint.classList.remove('show'), 500);
+}
+
+// Detect pointing gesture: index up, middle curled
+function isPointing(lm){
+  const indexUp    = lm[8].y < lm[6].y - 0.04;  // index tip clearly above PIP
+  const middleDown = lm[12].y > lm[10].y;         // middle tip below middle PIP
+  return indexUp && middleDown;
+}
+
+// Find which nodes are nearest to a normalised screen point (hx, hy)
+function nodesNearPoint(hx, hy, count=8){
+  const results = [];
+  N.forEach((n,i) => {
+    ms[i].getWorldPosition(v3);
+    v3.project(cam);
+    if(v3.z > 1) return;
+    const sx = ( v3.x * .5 + .5);
+    const sy = (-v3.y * .5 + .5);
+    const d  = Math.hypot(sx - hx, sy - hy);
+    results.push({idx:i, dist:d});
+  });
+  results.sort((a,b) => a.dist-b.dist);
+  return results.slice(0, count);
+}
+
+window.toggleCam = async function(){
+  const btn = document.getElementById('camBtn');
+  const gst = document.getElementById('gst');
+  if(handActive){
+    handActive=false;
+    btn.textContent='✋ hand track'; btn.classList.remove('on');
+    document.getElementById('hcam').style.display='none';
+    gst.textContent='';
+    clearSidePanel();
+    rotVX=0; rotVY=0;
+    // Reset graph to center
+    grp.position.set(0,0,0);
+    // Hide camera background, restore opaque scene
+    const vid2 = document.getElementById('vid');
+    vid2.classList.remove('on');
+    vid2.style.cssText = 'display:none';
+    starField.visible = true;
+    rend.setClearColor(0x000000, 1);
+    if(handTimer) clearInterval(handTimer);
+    if(handStream) handStream.getTracks().forEach(t=>t.stop());
+    return;
+  }
+  btn.textContent='loading...';
+  try{
+    await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js');
+    const vid = document.getElementById('vid');
+    handStream = await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'}});
+    vid.srcObject = handStream;
+    await new Promise(r => { vid.onloadedmetadata=r; });
+    await vid.play();
+    vid.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);z-index:1;display:block;opacity:0;transition:opacity .6s';
+    requestAnimationFrame(() => { vid.style.opacity = '1'; });
+
+    // Canvas sits above vid (cv z:2 via style), transparent bg
+    cv.style.zIndex = '2';
+    lc.style.zIndex = '3';
+    starField.visible = false;
+    rend.setClearColor(0x000000, 0);
+
+    // Small corner canvas — skeleton overlay only (no video drawn)
+    const hcam = document.getElementById('hcam');
+    const hctx = hcam.getContext('2d');
+    hcam.width=144; hcam.height=108;
+    hcam.style.display='block';
+
+    // Shift graph to the right so user looks like a news anchor on the left
+    grp.position.set(1.5, 0, 0);
+
+    // Reset smoothing state
+    smHX=0.5; smHY=0.5;
+    prevHandSize=null;
+    rotVX=0; rotVY=0;
+
+    const hands = new Hands({
+      locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}`
+    });
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 0,
+      minDetectionConfidence: .60,
+      minTrackingConfidence: .45
+    });
+
+    hands.onResults(res => {
+      // Clear skeleton canvas each frame (transparent, no video)
+      hctx.clearRect(0,0,144,108);
+
+      if(res.multiHandLandmarks && res.multiHandLandmarks.length){
+        const lm = res.multiHandLandmarks[0];
+        drawSkeleton(hctx, lm, 144, 108);
+
+        // Smoothed index tip position (mirrored)
+        const rawX = 1 - lm[8].x;
+        const rawY = lm[8].y;
+        smHX += (rawX - smHX) * SM_FACTOR;
+        smHY += (rawY - smHY) * SM_FACTOR;
+
+        if(isPointing(lm)){
+          // ── ZOOM MODE: index pointing up ──
+          // Measure distance from wrist (0) to middle finger base (9) to estimate closeness
+          rotVX=0; rotVY=0; // no rotation
+
+          const handSize = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
+
+          if(prevHandSize !== null){
+            const dSize = handSize - prevHandSize; // positive = hand moving closer
+            const zoomDelta = dSize * ZOOM_SENS;
+            // Closer hand (dSize > 0) = zoom in (z decreases)
+            cam.position.z = Math.max(5, Math.min(28, cam.position.z - zoomDelta));
+            if(Math.abs(zoomDelta) > 0.02) showZoomHint(zoomDelta);
+          }
+          prevHandSize = handSize;
+
+          gst.textContent='☝ point=zoom\nmove closer/farther';
+          const near = nodesNearPoint(smHX, smHY);
+          const newHov = near[0]?.idx ?? -1;
+          if(newHov !== highlightIdx){ highlightIdx=newHov; buildSidePanel(near); }
+
+        } else {
+          // ── ROTATE MODE: open palm ──
+          prevHandSize = null;
+
+          if(prevRawX !== null){
+            rotVY += (rawX - prevRawX) * ROT_GAIN;
+            rotVX += (rawY - prevRawY) * ROT_GAIN;
+          }
+
+          gst.textContent='✋ move=rotate\n☝ point=zoom';
+          const near = nodesNearPoint(smHX, smHY);
+          const newHov = near[0]?.idx ?? -1;
+          if(newHov !== highlightIdx){ highlightIdx=newHov; buildSidePanel(near); }
+        }
+
+        prevRawX = rawX;
+        prevRawY = rawY;
+
+      } else {
+        prevPointY=null;
+        prevRawX=null; prevRawY=null;
+        highlightIdx=-1;
+        clearSidePanel();
+        gst.textContent='show hand\nto camera';
+      }
+    });
+
+    let busy=false;
+    handTimer=setInterval(async()=>{
+      if(!busy && vid.readyState>=2){busy=true; await hands.send({image:vid}); busy=false;}
+    }, 1000/24);
+
+    handActive=true;
+    btn.textContent='✋ tracking'; btn.classList.add('on');
+    gst.textContent='show hand\nto camera';
+
+  } catch(e){
+    btn.textContent='✋ hand track';
+    if(e.name==='NotAllowedError') gst.textContent='camera denied\nallow camera\nin browser';
+    else                           gst.textContent='not supported\ndownload HTML\nrun locally';
+    console.error(e);
+  }
+};
+
+// raw position memory for delta-based rotation
+let prevRawX=null, prevRawY=null;
+
+// =====================================================================
+// HAND SKELETON DRAWING
+// =====================================================================
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+function drawSkeleton(ctx,lm,w,h){
+  ctx.strokeStyle='rgba(34,197,94,.50)'; ctx.lineWidth=1.2;
+  CONN.forEach(([a,b])=>{
+    ctx.beginPath();
+    ctx.moveTo((1-lm[a].x)*w, lm[a].y*h);
+    ctx.lineTo((1-lm[b].x)*w, lm[b].y*h);
+    ctx.stroke();
+  });
+  lm.forEach((l,i)=>{
+    const x=(1-l.x)*w, y=l.y*h;
+    ctx.beginPath();
+    ctx.arc(x, y, i===4||i===8 ? 4 : 1.8, 0, Math.PI*2);
+    ctx.fillStyle = i===8 ? '#f97316' : i===4 ? '#a855f7' : 'rgba(34,197,94,.8)';
+    ctx.fill();
+  });
+}
+
+// =====================================================================
+// UTILITY
+// =====================================================================
+function loadScript(src){
+  return new Promise((res,rej)=>{
+    if(document.querySelector(`script[src="${src}"]`)){res();return;}
+    const s=document.createElement('script');
+    s.src=src; s.crossOrigin='anonymous';
+    s.onload=res; s.onerror=rej;
+    document.head.appendChild(s);
+  });
+}
+
+// =====================================================================
+// MAIN ANIMATION LOOP
+// =====================================================================
+let clk=0;
+(function loop(){
+  requestAnimationFrame(loop);
+  clk += 0.016;
+
+  // Passive auto-rotate only when idle
+  if(!drag && !handActive) grp.rotation.y += .0012;
+
+  // Apply rotation velocity from hand (with inertia decay each frame)
+  if(handActive){
+    grp.rotation.y += rotVY;
+    grp.rotation.x += rotVX;
+    // Clamp X rotation to avoid flipping
+    grp.rotation.x = Math.max(-1.4, Math.min(1.4, grp.rotation.x));
+    // Inertia decay
+    rotVX *= ROT_INERTIA;
+    rotVY *= ROT_INERTIA;
+    // Snap to zero below noise floor
+    if(Math.abs(rotVX)<0.0001) rotVX=0;
+    if(Math.abs(rotVY)<0.0001) rotVY=0;
+  }
+
+  // Hub node pulse (if any exist)
+  N.forEach((n, i) => {
+    if(n.hub) ms[i].scale.setScalar(1 + .15 * Math.sin(clk * 2.8));
+  });
+
+  // Lerp to target positions
+  cp.forEach((p,i) => p.lerp(tp[i], .05));
+  ms.forEach((m,i) => m.position.copy(cp[i]));
+
+  updE();
+  rend.render(scene, cam);
+  drawLabels();
+})();
+
+// =====================================================================
+// RESIZE
+// =====================================================================
+window.addEventListener('resize', () => {
+  if(!rend) return;
+  vw=window.innerWidth; vh=window.innerHeight;
+  cv.width=lc.width=vw; cv.height=lc.height=vh;
+  cam.aspect=vw/vh; cam.updateProjectionMatrix();
+  rend.setSize(vw,vh);
+});
+
+} // end initThreeJS
+</script>
+</body>
+</html>
